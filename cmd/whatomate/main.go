@@ -649,7 +649,8 @@ func setupRoutes(g *fastglue.Fastglue, app *handlers.App, lo logf.Logger, basePa
 
 	g.GET("/api/org/settings", app.GetOrganizationSettings)
 	g.PUT("/api/org/settings", app.UpdateOrganizationSettings)
-	// g.POST("/api/org/insert", app.InsertOrganization)
+	g.POST("/api/org/insert", app.CreateOrganization)
+	g.GET("/api/org/organizations", app.ListOrganizations) //get list of org api route
 
 	// SSO Settings (admin only - enforced by middleware)
 	g.GET("/api/settings/sso", app.GetSSOSettings)

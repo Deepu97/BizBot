@@ -17,6 +17,7 @@ type UserRequest struct {
 	FullName string      `json:"full_name"`
 	Role     models.Role `json:"role"`
 	IsActive *bool       `json:"is_active"`
+	OrgID    string      `json:"org_id"`
 }
 
 // UserResponse represents the response for a user (without sensitive data)
@@ -99,11 +100,6 @@ func (a *App) GetUser(r *fastglue.Request) error {
 
 // CreateUser creates a new user (admin only)
 func (a *App) CreateUser(r *fastglue.Request) error {
-	orgID, err := getOrganizationID(r)
-	if err != nil {
-		return r.SendErrorEnvelope(fasthttp.StatusUnauthorized, "Unauthorized", nil, "")
-	}
-
 	// Check if user is admin
 	role, _ := r.RequestCtx.UserValue("role").(models.Role)
 	if role != models.RoleAdmin {
@@ -118,6 +114,23 @@ func (a *App) CreateUser(r *fastglue.Request) error {
 	// Validate required fields
 	if req.Email == "" || req.Password == "" || req.FullName == "" {
 		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, "Email, password, and full_name are required", nil, "")
+	}
+
+	// Validate org_id is provided
+	if req.OrgID == "" {
+		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, "Organization ID is required", nil, "")
+	}
+
+	// Parse org_id UUID string
+	argID, err := uuid.Parse(req.OrgID)
+	if err != nil {
+		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, "Invalid organization ID format", nil, "")
+	}
+
+	// Verify organization exists
+	var org models.Organization
+	if err := a.DB.Where("id = ?", argID).First(&org).Error; err != nil {
+		return r.SendErrorEnvelope(fasthttp.StatusNotFound, "Organization not found", nil, "")
 	}
 
 	// Validate role
@@ -142,7 +155,7 @@ func (a *App) CreateUser(r *fastglue.Request) error {
 	}
 
 	user := models.User{
-		OrganizationID: orgID,
+		OrganizationID: argID,
 		Email:          req.Email,
 		PasswordHash:   string(hashedPassword),
 		FullName:       req.FullName,
@@ -236,6 +249,19 @@ func (a *App) UpdateUser(r *fastglue.Request) error {
 			return r.SendErrorEnvelope(fasthttp.StatusBadRequest, "Cannot deactivate yourself", nil, "")
 		}
 		user.IsActive = *req.IsActive
+	}
+
+	// Update org_id if provided
+	if req.OrgID != "" {
+		newOrgID, err := uuid.Parse(req.OrgID)
+		if err != nil {
+			return r.SendErrorEnvelope(fasthttp.StatusBadRequest, "Invalid organization ID format", nil, "")
+		}
+		var org models.Organization
+		if err := a.DB.Where("id = ?", newOrgID).First(&org).Error; err != nil {
+			return r.SendErrorEnvelope(fasthttp.StatusNotFound, "Organization not found", nil, "")
+		}
+		user.OrganizationID = org.ID
 	}
 
 	if err := a.DB.Save(&user).Error; err != nil {
@@ -490,10 +516,10 @@ func (a *App) UpdateAvailability(r *fastglue.Request) error {
 	}
 
 	return r.SendEnvelope(map[string]interface{}{
-		"message":             "Availability updated successfully",
-		"is_available":        user.IsAvailable,
-		"status":              status,
-		"break_started_at":    breakStartedAt,
-		"transfers_to_queue":  transfersReturned,
+		"message":            "Availability updated successfully",
+		"is_available":       user.IsAvailable,
+		"status":             status,
+		"break_started_at":   breakStartedAt,
+		"transfers_to_queue": transfersReturned,
 	})
 }
